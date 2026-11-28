@@ -37,7 +37,7 @@ internal class LocalAppUpdater(private val activity: Activity, private val idle:
     private var message = "请选择 ZIP 上传并安装"
     private var target = 0L
 
-    init { LocalUpdateCleanup.clean(activity) }
+    init { LocalUpdateCleanup.clean(activity); PublicUpdateFiles.schedule(activity) }
     @Synchronized fun resume() { active = true }
     @Synchronized fun pause() { active = false; grant = ""; dialog?.dismiss(); dialog = null; asking = false }
     fun interrupt() = Unit
@@ -69,7 +69,11 @@ internal class LocalAppUpdater(private val activity: Activity, private val idle:
                         }
                     }
                 }
-                return snapshot().put("authorized", false)
+                return snapshot().put("authorized", false).put("message", "请在电视上允许上传，然后再次点击上传并安装")
+            }
+            if (!PublicUpdateFiles.hasPermission(activity)) {
+                main.post { if (active) PublicUpdateFiles.requestPermission(activity) }
+                return snapshot().put("authorized", false).put("message", "请在电视允许存储权限，然后重新上传")
             }
             return snapshot().put("authorized", true)
         }
@@ -78,6 +82,7 @@ internal class LocalAppUpdater(private val activity: Activity, private val idle:
         when (action) {
             "updateBegin" -> {
                 check(state !in setOf("uploading", "checking", "installing")) { "已有更新任务，请先取消或等待完成" }
+                check(PublicUpdateFiles.hasPermission(activity)) { "请重新授权 Downloads 存储权限" }
                 val size = body.getLong("size")
                 require(body.optString("name").endsWith(".zip", ignoreCase = true)) { "仅支持 ZIP 格式" }
                 require(size in 1..LocalUpdateArchive.MAX_ZIP_BYTES) { "ZIP 大小需在 50 MB 以内" }
@@ -113,8 +118,11 @@ internal class LocalAppUpdater(private val activity: Activity, private val idle:
                 state = "checking"; message = "正在解压并校验安装包"
                 worker.execute {
                     try {
-                        LocalUpdateArchive.extract(archive, apk)
+                        PublicUpdateFiles.publish(activity, archive, "zip")
+                        try { LocalUpdateArchive.extract(archive, apk) }
+                        finally { PublicUpdateFiles.remove(activity, "zip") }
                         val version = validate()
+                        PublicUpdateFiles.publish(activity, apk, "apk")
                         synchronized(this) {
                             check(active) { "电视已离开应用，请重新上传" }
                             check(if (policy.configured) policy.authorized(body.optString("parentToken")) else grant == scope && System.currentTimeMillis() < grantUntil) { "更新授权已失效" }
@@ -125,7 +133,7 @@ internal class LocalAppUpdater(private val activity: Activity, private val idle:
                         }
                         UpdateInstallSession.submit(activity, apk)
                     } catch (e: Exception) {
-                        synchronized(this) { archive.delete(); apk.delete(); state = "failed"; message = e.message ?: "安装未完成，请重新上传" }
+                        synchronized(this) { PublicUpdateFiles.clean(activity, completed = true); archive.delete(); apk.delete(); state = "failed"; message = e.message ?: "安装未完成，请重新上传" }
                     }
                 }
             }
@@ -163,6 +171,7 @@ internal object LocalUpdateCleanup {
     fun clean(context: Context, completed: Boolean = false) {
         val prefs = context.getSharedPreferences("local_update", 0)
         val target = prefs.getLong("target", 0)
+        PublicUpdateFiles.clean(context, completed || target > 0 && BuildConfig.VERSION_CODE >= target)
         val archive = File(context.cacheDir, "local-update/package.zip")
         if (completed || archive.exists() && System.currentTimeMillis() - archive.lastModified() > 24 * 60 * 60 * 1000L) archive.delete()
         val file = File(context.cacheDir, "local-update/package.apk")

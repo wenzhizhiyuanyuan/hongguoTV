@@ -8,6 +8,7 @@ internal object LocalUpdatePage {
 <section id="panel-update" role="tabpanel" aria-labelledby="tab-update" hidden>
 <h2>上传应用更新</h2><p>手机与电视需连接同一局域网。选择包含一个新版 APK 的 ZIP（不超过 50 MB，解压后 APK 不超过 200 MB）。电视自动解压，检查包名、版本及签名，并自动清理 ZIP。校验通过后自动发起安装，请按电视系统提示确认。</p>
 <p>已设置家长密码时，请先在家长设置验证；否则需在电视允许本次上传。微信无法选择文件时，请保存文件并用系统浏览器打开遥控页面。</p>
+<p>更新文件保存到电视的 Downloads/hongguoTV。ZIP 解压后删除，APK 安装结束后删除；超过 24 小时的异常残留由系统定期清理。</p>
 <input id="updateFile" type="file" accept=".zip,application/zip,application/x-zip-compressed">
 <p id="updateSelected"></p><button id="updateSend">上传并安装</button><button id="updateCancel" hidden>取消上传</button>
 <p id="updateMessage" role="status" aria-live="polite"></p><progress id="updateProgress" max="100" value="0"></progress>
@@ -37,7 +38,7 @@ by('updateSend').onclick=async function(){
  by('updateSend').disabled=true;by('updateFile').disabled=true;
  try{
   var auth=await api({action:'updateAuthorize'});
-  if(!auth.authorized){updateText('请在电视上允许上传，然后再次点击上传并安装');return}
+  if(!auth.authorized){updateText(auth.message||'请在电视上允许上传，然后再次点击上传并安装');return}
   var s=await api({action:'updateBegin',size:file.size,name:file.name});updateTask=s.task;
   by('updateCancel').hidden=false;by('updateCancel').disabled=false;
   var offset=0;

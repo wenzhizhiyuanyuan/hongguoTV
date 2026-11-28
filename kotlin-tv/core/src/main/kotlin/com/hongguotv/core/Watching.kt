@@ -11,7 +11,7 @@ object PlaybackQuality {
 
     fun playingLabel(selected: Int, actual: String, preparing: Boolean): String =
         if (selected == AUTOMATIC) {
-            if (preparing) "自动 · 正在选择…" else "自动 · 当前 $actual"
+            if (preparing) "自动 · 正在选择…" else "自动 · $actual"
         } else actual
 
     fun normalize(value: Int) = value.takeIf { it in options } ?: 1080
