@@ -37,3 +37,6 @@ keystore.properties
 /ios/Pods/
 /ios/build/
 .omx/
+
+# Local logs
+*.log

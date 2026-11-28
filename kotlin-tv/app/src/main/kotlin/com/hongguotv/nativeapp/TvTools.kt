@@ -422,9 +422,11 @@ class TvTools(private val activity: Activity) {
         row.addView(label("手机与电视连接同一局域网，扫码后用浏览器打开。\n可以搜索剧名、遥控播放、管理片单。\n关闭此窗口后仍可控制，播放中也能使用。\n电视退出应用后连接失效；请勿分享二维码。", 16f), LinearLayout.LayoutParams(0, -2, 1f))
         content.addView(row)
         content.addView(label(url, 12f))
-        open(AlertDialog.Builder(activity).setTitle("手机扫码控制")
+        val next = AlertDialog.Builder(activity).setTitle("手机扫码控制")
             .setView(content).setPositiveButton("继续看电视", null)
-            .setNegativeButton("断开所有手机") { _, _ -> disconnect() }.create(), anchor)
+            .setNegativeButton("断开所有手机") { _, _ -> disconnect() }.create()
+        open(next, anchor)
+        next.getButton(AlertDialog.BUTTON_POSITIVE).requestFocus()
     }
 
     fun phoneInput(
