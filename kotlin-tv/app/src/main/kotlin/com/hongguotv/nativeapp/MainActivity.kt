@@ -2465,7 +2465,7 @@ class MainActivity : Activity() {
                     content.addView(text("当前版本  ·  ${BuildConfig.VERSION_NAME}", 17f).apply {
                         setPadding(0, dp(4), 0, dp(12))
                     })
-                    content.addView(text("手机与电视连接同一局域网，扫码后在应用更新中上传 APK。校验通过后自动打开系统安装器。", 15f, muted))
+                    content.addView(text("手机与电视连接同一局域网，扫码后在应用更新中上传 50 MB 以内的 ZIP（内含一个 APK）。校验通过后自动打开系统安装器。", 15f, muted))
                     lateinit var updates: TextView
                     updates = setting("手机上传更新") { phoneConsole.show(updates) }
                 }

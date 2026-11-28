@@ -21,6 +21,7 @@ internal class LocalAppUpdater(private val activity: Activity, private val idle:
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private val apk = File(activity.cacheDir, "local-update/package.apk")
+    private val archive = File(activity.cacheDir, "local-update/package.zip")
     private var active = false
     private var dialog: AlertDialog? = null
     val showing get() = dialog?.isShowing == true
@@ -33,7 +34,7 @@ internal class LocalAppUpdater(private val activity: Activity, private val idle:
     private var offset = 0L
     private var touched = 0L
     private var state = "idle"
-    private var message = "请选择 APK 上传并安装"
+    private var message = "请选择 ZIP 上传并安装"
     private var target = 0L
 
     init { LocalUpdateCleanup.clean(activity) }
@@ -78,10 +79,11 @@ internal class LocalAppUpdater(private val activity: Activity, private val idle:
             "updateBegin" -> {
                 check(state !in setOf("uploading", "checking", "installing")) { "已有更新任务，请先取消或等待完成" }
                 val size = body.getLong("size")
-                require(size in 1..200L * 1024 * 1024) { "安装包大小需在 200 MB 以内" }
+                require(body.optString("name").endsWith(".zip", ignoreCase = true)) { "仅支持 ZIP 格式" }
+                require(size in 1..LocalUpdateArchive.MAX_ZIP_BYTES) { "ZIP 大小需在 50 MB 以内" }
                 apk.parentFile!!.mkdirs()
                 check(apk.parentFile!!.usableSpace > size * 2 + 16 * 1024 * 1024) { "电视存储空间不足" }
-                apk.delete(); apk.createNewFile()
+                apk.delete(); archive.delete(); check(archive.createNewFile()) { "无法创建上传文件" }
                 expected = size; offset = 0; target = 0; owner = scope; task = UUID.randomUUID().toString()
                 state = "uploading"; message = "正在上传"; touched = now
             }
@@ -90,7 +92,7 @@ internal class LocalAppUpdater(private val activity: Activity, private val idle:
                 val start = body.getLong("offset")
                 val bytes = Base64.decode(body.getString("data"), Base64.NO_WRAP)
                 require(bytes.size in 1..32768 && start >= 0 && start <= expected - bytes.size) { "分块无效" }
-                RandomAccessFile(apk, "rw").use { file ->
+                RandomAccessFile(archive, "rw").use { file ->
                     file.seek(start)
                     if (start < offset) {
                         require(start + bytes.size <= offset)
@@ -107,10 +109,11 @@ internal class LocalAppUpdater(private val activity: Activity, private val idle:
             "updateFinish" -> {
                 own(scope, body)
                 if (state == "checking" || state == "installing") return snapshot()
-                check(state == "uploading" && offset == expected && apk.length() == expected) { "安装包尚未上传完整" }
-                state = "checking"; message = "正在校验安装包"
+                check(state == "uploading" && offset == expected && archive.length() == expected) { "安装包尚未上传完整" }
+                state = "checking"; message = "正在解压并校验安装包"
                 worker.execute {
                     try {
+                        LocalUpdateArchive.extract(archive, apk)
                         val version = validate()
                         synchronized(this) {
                             check(active) { "电视已离开应用，请重新上传" }
@@ -122,7 +125,7 @@ internal class LocalAppUpdater(private val activity: Activity, private val idle:
                         }
                         UpdateInstallSession.submit(activity, apk)
                     } catch (e: Exception) {
-                        synchronized(this) { apk.delete(); state = "failed"; message = e.message ?: "安装未完成，请重新上传" }
+                        synchronized(this) { archive.delete(); apk.delete(); state = "failed"; message = e.message ?: "安装未完成，请重新上传" }
                     }
                 }
             }
@@ -132,7 +135,7 @@ internal class LocalAppUpdater(private val activity: Activity, private val idle:
     }
 
     private fun own(scope: String, body: JSONObject) { check(owner == scope && task == body.optString("task")) { "更新任务已失效" } }
-    private fun reset() { apk.delete(); task = ""; owner = ""; state = "idle"; offset = 0; message = "请选择 APK 上传并安装" }
+    private fun reset() { archive.delete(); apk.delete(); task = ""; owner = ""; state = "idle"; offset = 0; message = "请选择 ZIP 上传并安装" }
     private fun snapshot(): JSONObject {
         if (state == "installing" && activity.getSharedPreferences("update_install_session", 0).contains("result_text")) {
             state = "failed"; message = "系统安装未完成，请重新上传"; apk.delete()
@@ -160,6 +163,8 @@ internal object LocalUpdateCleanup {
     fun clean(context: Context, completed: Boolean = false) {
         val prefs = context.getSharedPreferences("local_update", 0)
         val target = prefs.getLong("target", 0)
+        val archive = File(context.cacheDir, "local-update/package.zip")
+        if (completed || archive.exists() && System.currentTimeMillis() - archive.lastModified() > 24 * 60 * 60 * 1000L) archive.delete()
         val file = File(context.cacheDir, "local-update/package.apk")
         if (completed || target > 0 && BuildConfig.VERSION_CODE >= target ||
             file.exists() && System.currentTimeMillis() - file.lastModified() > 24 * 60 * 60 * 1000L) {
