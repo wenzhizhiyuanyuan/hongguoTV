@@ -476,12 +476,17 @@ class MainActivity : Activity() {
     // Consume the entire shortcut press, even when ACTION_DOWN opens a focusable panel.
     private val playerShortcutKeys = mutableSetOf<Int>()
     private var playerBackDownTime: Long? = null
+    private val remoteEpisodeInput = RemoteEpisodeInput()
+    private var episodeNumberToast: Toast? = null
     private var pendingEpisodeTarget: Int? = null
     private var pendingEpisodeSwitch: Runnable? = null
     private var automaticEpisodeFrom = -1
     private var automaticEpisodeAt = -1L
 
     private fun cancelEpisodeSwitch() {
+        remoteEpisodeInput.clear()
+        episodeNumberToast?.cancel()
+        episodeNumberToast = null
         pendingEpisodeSwitch?.let(main::removeCallbacks)
         pendingEpisodeSwitch = null
         pendingEpisodeTarget = null
@@ -4604,9 +4609,34 @@ class MainActivity : Activity() {
         showHud()
     }
 
+    private fun enterEpisodeDigit(digit: Int) {
+        if (!foreground || screen != "player" || playerModalOpen()) return
+        val data = detail ?: return
+        pendingEpisodeSwitch?.let(main::removeCallbacks)
+        remoteEpisodeInput.append(digit)
+        val number = remoteEpisodeInput.digits
+        val target = remoteEpisodeInput.index(data.episodes.size)
+        pendingEpisodeTarget = target
+        episodeNumberToast?.cancel()
+        episodeNumberToast = Toast.makeText(this, "第 $number 集 · 继续输入或按确认跳转", Toast.LENGTH_SHORT).also { it.show() }
+        val ticket = generation
+        val action = Runnable {
+            cancelEpisodeSwitch()
+            if (!foreground || screen != "player" || generation != ticket || detail !== data || playerModalOpen()) return@Runnable
+            if (target == null) {
+                Toast.makeText(this, "第 $number 集不存在，共 ${data.episodes.size} 集", Toast.LENGTH_SHORT).show()
+            } else if (target != episodeIndex || playError) {
+                playSelectedEpisode(target)
+            }
+        }
+        pendingEpisodeSwitch = action
+        main.postDelayed(action, 1200)
+    }
+
     private fun skipEpisode(direction: Int, pressedAt: Long = android.os.SystemClock.uptimeMillis()) {
         if (!foreground || screen != "player" || playerModalOpen() || episodePanel != null) return
         val data = detail ?: return
+        if (remoteEpisodeInput.digits.isNotEmpty()) cancelEpisodeSwitch()
         // A queued key may predate the automatic transition already delivered on the main thread.
         val base = pendingEpisodeTarget ?: if (
             automaticEpisodeFrom >= 0 && pressedAt <= automaticEpisodeAt &&
@@ -5281,8 +5311,22 @@ class MainActivity : Activity() {
                 if (key == KeyEvent.KEYCODE_BACK) playerBackDownTime = null
                 return super.dispatchKeyEvent(event)
             }
+            val digit = RemoteEpisodeInput.digit(key)
+            if (digit != null) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && !event.isCanceled) enterEpisodeDigit(digit)
+                return true
+            }
+            if (remoteEpisodeInput.digits.isNotEmpty() && key in listOf(
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    playerShortcutKeys.add(key)
+                    pendingEpisodeSwitch?.let { main.removeCallbacks(it); it.run() }
+                }
+                return true
+            }
             if (panel && !playError && event.action == KeyEvent.ACTION_DOWN) showHud()
             if (key == KeyEvent.KEYCODE_BACK) {
+                cancelEpisodeSwitch()
                 when (event.action) {
                     KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0) playerBackDownTime = event.downTime
                     KeyEvent.ACTION_UP -> {
@@ -5350,6 +5394,12 @@ class MainActivity : Activity() {
                     return true
                 }
             }
+            // Only navigation and system controls reach the view tree; unknown shortcuts are ignored.
+            if (key !in setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_CENTER,
+                    KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_TAB,
+                    KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE,
+                    KeyEvent.KEYCODE_MUTE, KeyEvent.KEYCODE_HOME, KeyEvent.KEYCODE_POWER)) return true
         }
         return super.dispatchKeyEvent(event)
     }
