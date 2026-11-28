@@ -26,7 +26,7 @@ data class BackupProgress(
 }
 
 data class BackupSettings(
-    val quality: Int = 1080,
+    val quality: Int = PlaybackQuality.AUTOMATIC,
     val speed: Float = 1f,
     val autoNext: Boolean = true,
     val type: ContentType = ContentType.COMIC,

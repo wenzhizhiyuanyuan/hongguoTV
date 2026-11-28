@@ -166,4 +166,13 @@ class WatchingTest {
         assertEquals(1.5f, PlaybackSpeed.normalize(1.5f))
         assertEquals(1f, PlaybackSpeed.normalize(Float.NaN))
     }
+
+    @Test fun automaticQualityHasNoFixedResolutionCeilingAndReportsRenderedTier() {
+        assertEquals(PlaybackQuality.AUTOMATIC, PlaybackQuality.normalize(PlaybackQuality.AUTOMATIC))
+        assertEquals("自动（最高可用）", PlaybackQuality.label(PlaybackQuality.AUTOMATIC))
+        assertEquals("自动 · 正在选择…", PlaybackQuality.playingLabel(PlaybackQuality.AUTOMATIC, "1080P", true))
+        assertEquals("自动 · 当前 1080P", PlaybackQuality.playingLabel(PlaybackQuality.AUTOMATIC, "1080P", false))
+        assertEquals("自动 · 当前 720P", PlaybackQuality.playingLabel(PlaybackQuality.AUTOMATIC, "720P", false))
+        assertEquals("720P", PlaybackQuality.playingLabel(720, "720P", false))
+    }
 }

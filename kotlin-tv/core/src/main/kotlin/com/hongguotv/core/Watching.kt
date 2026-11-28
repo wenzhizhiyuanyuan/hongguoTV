@@ -4,7 +4,15 @@ package com.hongguotv.core
 import org.json.JSONObject
 
 object PlaybackQuality {
-    val options = listOf(480, 720, 1080)
+    const val AUTOMATIC = Int.MAX_VALUE
+    val options = listOf(AUTOMATIC, 480, 720, 1080)
+
+    fun label(value: Int) = if (value == AUTOMATIC) "自动（最高可用）" else "${value}P"
+
+    fun playingLabel(selected: Int, actual: String, preparing: Boolean): String =
+        if (selected == AUTOMATIC) {
+            if (preparing) "自动 · 正在选择…" else "自动 · 当前 $actual"
+        } else actual
 
     fun normalize(value: Int) = value.takeIf { it in options } ?: 1080
 }

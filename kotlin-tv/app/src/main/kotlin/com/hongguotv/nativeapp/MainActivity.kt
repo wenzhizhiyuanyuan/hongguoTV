@@ -88,6 +88,7 @@ class MainActivity : Activity() {
             .put("duration", if (active) player?.duration?.coerceAtLeast(0) ?: 0 else 0)
             .put("playing", active && player?.isPlaying == true)
             .put("speed", library.playbackSpeed).put("quality", library.maxQuality)
+            .put("qualityLabel", if (active) currentQualityLabel() else PlaybackQuality.label(library.maxQuality))
             .put("scope", cloudAccount.historyScope).put("account", cloudAccount.accountLabel)
             .put("signedIn", cloudAccount.signedIn).put("accountStatus", cloudAccount.status)
             .put("message", phoneCatalog.message).put("reservation", phoneCatalog.reservationStatus())
@@ -502,6 +503,7 @@ class MainActivity : Activity() {
     private var lastSaved = 0L
     private var quality = ""
     private var attemptedQuality = 0
+    private var downgradeFromQuality = 0
     private var currentTrack: VideoTracks.Track? = null
     private var currentRendition: Rendition? = null
     private var currentTiers: List<Rendition> = emptyList()
@@ -2471,7 +2473,7 @@ class MainActivity : Activity() {
                 }
                 1 -> {
                     lateinit var qualityButton: TextView
-                    qualityButton = setting("默认清晰度  ·  ${library.maxQuality}P") { showQualityPicker(qualityButton, false) }
+                    qualityButton = setting("默认清晰度  ·  ${PlaybackQuality.label(library.maxQuality)}") { showQualityPicker(qualityButton, false) }
                     lateinit var speed: TextView
                     speed = setting("默认倍速  ·  ${PlaybackSpeed.label(library.playbackSpeed)}") { showSpeedPicker(speed, false) }
                     lateinit var danmaku: TextView
@@ -3136,6 +3138,8 @@ class MainActivity : Activity() {
         playbackReady = false
         episodeDuration = 0
         quality = ""
+        if (autoDowngrade && attemptedQuality > 0) downgradeFromQuality = maxOf(downgradeFromQuality, attemptedQuality)
+        else if (!recovering) downgradeFromQuality = 0
         attemptedQuality = 0
         currentTrack = null
         currentRendition = null
@@ -3807,7 +3811,7 @@ class MainActivity : Activity() {
                     recoveryAttempts = recovery.attempts,
                     total = recovery.total,
                     detail = lastPlaybackDetail,
-                ) + "\n" + playbackVideoInfo(quality,
+                ) + "\n" + playbackVideoInfo(currentQualityLabel(),
                     player?.videoFormat ?: playerDiagnostics?.lastVideoFormat ?: currentTrack?.videoFormat(),
                     playerDiagnostics?.videoDecoder ?: playerDiagnostics?.lastVideoDecoder) + "\n" + playbackAudioInfo()
         } catch (_: Exception) {
@@ -3869,6 +3873,9 @@ class MainActivity : Activity() {
             }
         }
     }
+
+    private fun currentQualityLabel(): String = PlaybackQuality.playingLabel(
+        library.maxQuality, quality, waitingForFirstFrame || attemptedQuality == 0 && quality.isBlank())
 
     private fun playedQualityLabel(opened: OpenedStream, maxQuality: Int): String {
         val rendition = opened.rendition ?: return opened.video.info.quality
@@ -4464,6 +4471,10 @@ class MainActivity : Activity() {
     private fun playbackFirstFrame() {
         decoderRecovery.remember(detail?.series?.id, playerDiagnostics?.videoDecoder)
         waitingForFirstFrame = false
+        if (library.maxQuality == PlaybackQuality.AUTOMATIC && attemptedQuality > 0 && downgradeFromQuality > attemptedQuality) {
+            Toast.makeText(this, "${downgradeFromQuality}P 播放失败，已切换至 ${attemptedQuality}P", Toast.LENGTH_SHORT).show()
+        }
+        downgradeFromQuality = 0
         recoveryDisplayActive = false
         allowSlowRecovery = false
         waitForEmptyPlaybackModels = false
@@ -4545,7 +4556,7 @@ class MainActivity : Activity() {
                 else -> "正在播放"
             }
         playbackText.text =
-            "$state  ·  ${formatTime(position)} / ${formatTime(duration)}  ·  $quality  ·  ${PlaybackSpeed.label(p.playbackParameters.speed)}" +
+            "$state  ·  ${formatTime(position)} / ${formatTime(duration)}  ·  ${currentQualityLabel()}  ·  ${PlaybackSpeed.label(p.playbackParameters.speed)}" +
                 (if (sleepTimer.active) "  ·  定时 ${sleepTimer.label()}" else "")
         progressBar.progress =
             if (duration > 0) (position * 1000 / duration).toInt().coerceIn(0, 1000) else 0
@@ -4856,7 +4867,7 @@ class MainActivity : Activity() {
 
     private fun showPlaybackSettings(anchor: TextView) {
         tvTools.choose("更多设置", listOf(
-            "清晰度 ${library.maxQuality}P", "解码方式 ${library.videoDecoderMode.label}",
+            "清晰度 ${if (library.maxQuality == PlaybackQuality.AUTOMATIC) currentQualityLabel() else PlaybackQuality.label(library.maxQuality)}", "解码方式 ${library.videoDecoderMode.label}",
             "画面 ${library.frameMode.label}",
             "定时 ${sleepTimer.label()}", "从头播放", "高级设置",
             "画面旋转 ${library.videoRotation}°",
@@ -4876,7 +4887,7 @@ class MainActivity : Activity() {
                     8 -> {
                         val format = if (playbackReady) player?.videoFormat else null
                         val decoder = if (playbackReady) playerDiagnostics?.videoDecoder else null
-                        tvTools.info("播放信息", playbackVideoInfo(quality, format, decoder) + "\n" + playbackAudioInfo(), anchor)
+                        tvTools.info("播放信息", playbackVideoInfo(currentQualityLabel(), format, decoder) + "\n" + playbackAudioInfo(), anchor)
                     }
                 }
             }
@@ -4934,13 +4945,13 @@ class MainActivity : Activity() {
 
     private fun showQualityPicker(anchor: TextView, inPlayer: Boolean) {
         val options = PlaybackQuality.options
-        tvTools.choose("全局默认清晰度", options.map { "${it}P" }, anchor, { index ->
+        tvTools.choose("全局默认清晰度", options.map(PlaybackQuality::label), anchor, { index ->
             val target = options[index]
             val changed = library.maxQuality != target || (inPlayer && qualityRecovery.limited(detail?.episodes?.getOrNull(episodeIndex)))
             qualityRecovery.clear()
             library.maxQuality = target
             if (anchor.tag != "playback-settings")
-                anchor.text = (if (inPlayer) "清晰度 " else "默认清晰度  ·  ") + "${target}P"
+                anchor.text = (if (inPlayer) "清晰度 " else "默认清晰度  ·  ") + PlaybackQuality.label(target)
             if (inPlayer && changed)
                 playEpisode(episodeIndex, currentPosition(), player?.playWhenReady ?: requestedAutoplay)
         }, selected = options.indexOf(library.maxQuality),

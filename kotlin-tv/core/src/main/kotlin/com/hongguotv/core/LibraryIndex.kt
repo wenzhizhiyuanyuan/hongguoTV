@@ -183,7 +183,7 @@ object LibraryDisk {
                 .toMap()
         val settings =
             BackupSettings(
-                PlaybackQuality.normalize((values["quality"] as? Number)?.toInt() ?: 1080),
+                PlaybackQuality.normalize((values["quality"] as? Number)?.toInt() ?: PlaybackQuality.AUTOMATIC),
                 PlaybackSpeed.normalize((values["playbackSpeed"] as? Number)?.toFloat() ?: 1f),
                 values["autoNext"] as? Boolean ?: true,
                 ContentType.fromStored(values["contentType"] as? String),
