@@ -690,13 +690,12 @@ internal class HomeFeedScreen(
             healTarget = series.id
             healAttempts = 0
         }
-        if (healAttempts < TRIAL_SELF_HEAL_LIMIT && playback.trySoftwareFallback(current, error)) {
-            healAttempts++
+        if (playback.trySoftwareFallback(current, error)) {
             // Cached/preloaded sources were selected for the previous decoder mode and may exceed
             // the software limit. Preserve position via clearCurrent(), but fetch a suitable tier.
             cancelPrefetch()
             clearCache()
-            loadCurrent("正在尝试软件解码…")
+            loadCurrent("正在尝试其他可用解码器…")
             return true
         }
         if (

@@ -3921,7 +3921,10 @@ class MainActivity : Activity() {
                         .setTargetBufferBytes(12 * 1024 * 1024)
                         .build()
                 val diagnostics = PlaybackDiagnostics("player")
-                val renderers = playbackRenderers(this, diagnostics) { decoderMode(detail?.episodes?.getOrNull(episodeIndex)) }
+                val renderers = playbackRenderers(this, diagnostics,
+                    { format -> decoderRecovery.excluded(detail?.episodes?.getOrNull(episodeIndex), format) },
+                    { decoderRecovery.preferred(detail?.series?.id) }, { detail?.series?.id },
+                    { format, names -> decoderRecovery.rejectInitialization(detail?.episodes?.getOrNull(episodeIndex), format, names) }) { decoderMode(detail?.episodes?.getOrNull(episodeIndex)) }
                 ExoPlayer.Builder(this, renderers).setLoadControl(load).build().also {
                     // stop() between episodes can flush a compatible codec instead of resetting it.
                     // The player is always released on leaving playback or entering the background.
@@ -4330,6 +4333,12 @@ class MainActivity : Activity() {
         if (!noPlayableQuality && isVideoDecoderFailure(problem)) {
             val id = detail?.episodes?.getOrNull(episodeIndex)
             val failedFormat = player?.videoFormat ?: playerDiagnostics?.lastVideoFormat ?: currentTrack?.videoFormat()
+            if (id != null && decoderRecovery.tryNext(id, library.videoDecoderMode,
+                    problem as PlaybackException, playerDiagnostics?.lastVideoDecoder, failedFormat)) {
+                playEpisode(episodeIndex, retryPosition, retryAutoplay, autoDowngrade = true, recreateView = true)
+                playbackText.text = "正在尝试其他可用解码器…"
+                return
+            }
             if (id != null && decoderRecovery.trySoftware(id, library.videoDecoderMode,
                     problem as PlaybackException, playerDiagnostics?.lastVideoDecoder,
                     hasSoftwareVideoDecoder(failedFormat))) {
@@ -4351,7 +4360,7 @@ class MainActivity : Activity() {
                         failureScope,
                     )
             }
-            if (shouldAutoDowngrade(autoDowngrades, 2, currentTiers, attemptedQuality)) {
+            if (shouldAutoDowngrade(autoDowngrades, currentTiers.size, currentTiers, attemptedQuality)) {
                 autoDowngrades++
                 android.util.Log.w(
                     "HongguoTV",
@@ -4392,12 +4401,15 @@ class MainActivity : Activity() {
             when {
                 noPlayableQuality -> lastPlaybackFailure
                 decoding && lowerTier != null -> "电视无法解码当前视频，可尝试更低清晰度。"
-                decoding -> "当前解码方式无法播放本集，可尝试切换解码方式。"
+                decoding -> "已尝试当前可用解码方式，设备暂时无法播放本集。"
                 else -> "$lastPlaybackFailure · 可手动重试"
             }
         val actions = row()
         controls.addView(actions)
-        val retryButton = addButton(actions, "立即重试") { playEpisode(episodeIndex, retryPosition, retryAutoplay) }
+        val retryButton = addButton(actions, "立即重试") {
+            detail?.episodes?.getOrNull(episodeIndex)?.let(decoderRecovery::clear)
+            playEpisode(episodeIndex, retryPosition, retryAutoplay)
+        }
         if (recovery.attempts == 0) retryButton.requestFocus()
         lowerTier?.let { lower ->
             addButton(actions, "尝试 ${lower}P") {
@@ -4450,6 +4462,7 @@ class MainActivity : Activity() {
 
     // 只有真正输出首帧才清除恢复原因，READY 不代表屏幕已经出画面。
     private fun playbackFirstFrame() {
+        decoderRecovery.remember(detail?.series?.id, playerDiagnostics?.videoDecoder)
         waitingForFirstFrame = false
         recoveryDisplayActive = false
         allowSlowRecovery = false
@@ -4894,6 +4907,7 @@ class MainActivity : Activity() {
             val id = detail?.episodes?.getOrNull(episodeIndex)
             if (mode != library.videoDecoderMode || inPlayer && mode != decoderMode(id)) {
                 library.videoDecoderMode = mode
+                decoderRecovery.clearPreferences()
                 id?.let(decoderRecovery::clear)
                 qualityRecovery.clear()
                 if (!inPlayer) {

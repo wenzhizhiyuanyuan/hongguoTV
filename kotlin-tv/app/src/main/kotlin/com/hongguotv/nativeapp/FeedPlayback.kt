@@ -445,6 +445,7 @@ internal class Media3TrialPlayback(
     private var currentIndex = 0
     private var preloading = false
     private var activeEpisodeId: String? = null
+    private var activeSeriesId: String? = null
     private val diagnostics = PlaybackDiagnostics("feed")
     private val preloadBuilder =
         DefaultPreloadManager.Builder(
@@ -464,7 +465,10 @@ internal class Media3TrialPlayback(
                         }
                 },
             )
-            .setRenderersFactory(playbackRenderers(context, diagnostics) {
+            .setRenderersFactory(playbackRenderers(context, diagnostics,
+                { format -> decoderRecovery.excluded(activeEpisodeId, format) },
+                { decoderRecovery.preferred(activeSeriesId) }, { activeSeriesId },
+                { format, names -> decoderRecovery.rejectInitialization(activeEpisodeId, format, names) }) {
                 decoderRecovery.mode(activeEpisodeId, videoDecoderMode())
             })
             .setLoadControl(
@@ -574,6 +578,7 @@ internal class Media3TrialPlayback(
                 }
 
                 override fun onRenderedFirstFrame() {
+                    if (active()) decoderRecovery.remember(activeSeriesId, diagnostics.videoDecoder)
                     if (active())
                         android.util.Log.i(
                             "HongguoTV",
@@ -611,6 +616,7 @@ internal class Media3TrialPlayback(
         }
 
     private fun play(clip: TrialClip, position: Long, autoplay: Boolean) {
+        activeSeriesId = clip.detail.series.id
         activeEpisodeId = clip.episodeId
         surface.setKeepContentOnPlayerReset(true)
         val item = register(clip, currentIndex)
@@ -629,8 +635,10 @@ internal class Media3TrialPlayback(
         play(clip, position, autoplay)
 
     override fun trySoftwareFallback(clip: TrialClip, error: PlaybackException): Boolean =
-        activeId == key(clip) && decoderRecovery.trySoftware(clip.episodeId, videoDecoderMode(), error,
-            diagnostics.lastVideoDecoder, hasSoftwareVideoDecoder(player.videoFormat ?: diagnostics.lastVideoFormat))
+        activeId == key(clip) && (decoderRecovery.tryNext(clip.episodeId, videoDecoderMode(), error,
+            diagnostics.lastVideoDecoder, player.videoFormat ?: diagnostics.lastVideoFormat) ||
+            decoderRecovery.trySoftware(clip.episodeId, videoDecoderMode(), error,
+                diagnostics.lastVideoDecoder, hasSoftwareVideoDecoder(player.videoFormat ?: diagnostics.lastVideoFormat)))
 
     override fun queue(clip: TrialClip, index: Int) {
         register(clip, index)
@@ -675,6 +683,7 @@ internal class Media3TrialPlayback(
         surface.setKeepContentOnPlayerReset(false)
         activeId = null
         activeEpisodeId = null
+        activeSeriesId = null
         preloading = false
         player.stop()
         player.clearMediaItems()

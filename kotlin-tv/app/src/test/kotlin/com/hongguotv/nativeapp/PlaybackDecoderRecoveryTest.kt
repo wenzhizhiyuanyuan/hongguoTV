@@ -57,4 +57,40 @@ class PlaybackDecoderRecoveryTest {
         assertNull(diagnostics.videoDecoder)
         assertEquals(hardware, diagnostics.lastVideoDecoder)
     }
+
+    @Test fun runtimeCandidatesAreExhaustedOnceAndLowerFormatsRemainIndependent() {
+        val recovery = PlaybackDecoderRecovery()
+        val format = Format.Builder().setSampleMimeType(MimeTypes.VIDEO_H265).setWidth(1920).setHeight(1080).build()
+        val names = listOf("hardware1", "hardware2", "software")
+        assertTrue(recovery.advance("101", format, "hardware1", names))
+        assertFalse(recovery.advance("101", format, "hardware1", names))
+        assertTrue(recovery.advance("101", format, "hardware2", names))
+        assertFalse(recovery.advance("101", format, "software", names))
+        assertEquals(names.toSet(), recovery.excluded("101", format))
+        assertTrue(recovery.excluded("102", format).isEmpty())
+        assertTrue(recovery.excluded("101", format.buildUpon().setWidth(1280).setHeight(720).build()).isEmpty())
+        recovery.clear("101")
+        assertTrue(recovery.excluded("101", format).isEmpty())
+    }
+
+    @Test fun successfulDecoderIsSharedBySeriesButNotAcrossSeries() {
+        val recovery = PlaybackDecoderRecovery()
+        recovery.remember("series-a", software)
+        assertEquals(software.name, recovery.preferred("series-a"))
+        assertNull(recovery.preferred("series-b"))
+        recovery.clear("episode-1")
+        assertEquals(software.name, recovery.preferred("series-a"))
+        recovery.remember("series-a", hardware)
+        assertEquals(hardware.name, recovery.preferred("series-a"))
+        recovery.clearPreferences()
+        assertNull(recovery.preferred("series-a"))
+    }
+
+    @Test fun initializationFailuresAreNotRetriedAfterRuntimeFailure() {
+        val recovery = PlaybackDecoderRecovery()
+        val format = Format.Builder().setSampleMimeType(MimeTypes.VIDEO_H265).build()
+        recovery.rejectInitialization("101", format, listOf("hardware1"))
+        assertTrue(recovery.advance("101", format, "hardware2", listOf("hardware1", "hardware2", "software")))
+        assertFalse(recovery.advance("101", format, "software", listOf("hardware1", "hardware2", "software")))
+    }
 }

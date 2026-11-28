@@ -34,12 +34,12 @@ class HevcDecoderCompatibilityTest {
         assertTrue(acceptsPlaybackTrack(null, PlaybackSafetyPolicy(), VideoDecoderMode.SOFTWARE_ONLY, "episode/SOFTWARE_ONLY"))
     }
 
-    @Test fun overstatedLevelUsesCompatibleSoftwareWithoutRelaxingHardwareChecks() {
+    @Test fun automaticTriesCompatibleHardwareBeforeSoftwareForOverstatedLevel() {
         val hardware = codec(false)
         val software = codec(true)
         assertFalse(software.isFormatSupported(highLevel))
-        assertEquals(listOf(software), videoDecoderCandidates(listOf(hardware, software), highLevel, VideoDecoderMode.AUTOMATIC))
-        assertEquals(emptyList<MediaCodecInfo>(), videoDecoderCandidates(listOf(hardware), highLevel, VideoDecoderMode.AUTOMATIC))
+        assertEquals(listOf(hardware, software), videoDecoderCandidates(listOf(hardware, software), highLevel, VideoDecoderMode.AUTOMATIC))
+        assertEquals(listOf(hardware), videoDecoderCandidates(listOf(hardware), highLevel, VideoDecoderMode.AUTOMATIC))
         assertEquals(listOf(hardware, software), videoDecoderCandidates(listOf(hardware, software), highLevel, VideoDecoderMode.COMPATIBLE_HARDWARE))
         assertEquals(listOf(software), videoDecoderCandidates(listOf(hardware, software), highLevel, VideoDecoderMode.SOFTWARE_ONLY))
     }

@@ -23,9 +23,13 @@ import androidx.media3.exoplayer.video.VideoRendererEventListener
 internal fun playbackRenderers(
     context: Context,
     diagnostics: PlaybackDiagnostics? = null,
+    excludedDecoders: (Format) -> Set<String> = { emptySet() },
+    preferredDecoder: () -> String? = { null },
+    decoderGroup: () -> String? = { null },
+    rejectedInitialization: (Format, List<String>) -> Unit = { _, _ -> },
     videoDecoderMode: () -> VideoDecoderMode,
 ): DefaultRenderersFactory =
-    PlaybackRenderers(context, diagnostics, videoDecoderMode)
+    PlaybackRenderers(context, diagnostics, videoDecoderMode, excludedDecoders, preferredDecoder, decoderGroup, rejectedInitialization)
         .setEnableDecoderFallback(true)
         .setExtensionRendererMode(
             audioExtensionRendererMode(Build.VERSION.SDK_INT, BuildConfig.LEGACY_AUDIO)
@@ -57,8 +61,15 @@ private class PlaybackVideoRenderer(
     builder: MediaCodecVideoRenderer.Builder,
     private val diagnostics: PlaybackDiagnostics?,
     private val videoDecoderMode: () -> VideoDecoderMode,
+    private val excludedDecoders: (Format) -> Set<String>,
+    private val preferredDecoder: () -> String?,
+    private val decoderGroup: () -> String?,
+    private val rejectedInitialization: (Format, List<String>) -> Unit,
 ) : MediaCodecVideoRenderer(builder) {
     private var initializedMode: VideoDecoderMode? = null
+    private var initializedGroup: String? = null
+    private var candidateFormat: Format? = null
+    private var candidateNames = emptyList<String>()
     override fun getDecoderInfos(
         mediaCodecSelector: MediaCodecSelector,
         format: Format,
@@ -67,9 +78,12 @@ private class PlaybackVideoRenderer(
         val candidates = videoDecoderCandidates(
             super.getDecoderInfos(mediaCodecSelector, format, requiresSecureDecoder),
             format, videoDecoderMode(),
-        )
+        ).filterNot { it.name in excludedDecoders(format) }
+            .sortedByDescending { it.name == preferredDecoder() }
         android.util.Log.i("HGPlayback", "videoCandidates mode=${videoDecoderMode()} mime=${format.sampleMimeType} " +
             "codecs=${format.codecs} size=${format.width}x${format.height} decoders=${candidates.joinToString { it.name }}")
+        candidateFormat = format
+        candidateNames = candidates.map { it.name }
         return candidates
     }
 
@@ -81,8 +95,8 @@ private class PlaybackVideoRenderer(
         val mode = videoDecoderMode()
         val canUseDecoder = supportsSoftwareFormat(codecInfo, newFormat) ||
             (mode != VideoDecoderMode.SOFTWARE_ONLY && (codecInfo.isFormatSupported(newFormat) ||
-                (mode == VideoDecoderMode.COMPATIBLE_HARDWARE && supportsHevcWithoutLevel(codecInfo, newFormat))))
-        if (!canUseDecoder || initializedMode != null && initializedMode != mode) {
+                supportsHevcWithoutLevel(codecInfo, newFormat)))
+        if (initializedGroup != decoderGroup() || codecInfo.name in excludedDecoders(newFormat) || !canUseDecoder || initializedMode != null && initializedMode != mode) {
             return DecoderReuseEvaluation(
                 codecInfo.name,
                 oldFormat,
@@ -101,7 +115,11 @@ private class PlaybackVideoRenderer(
         initializationDurationMs: Long,
     ) {
         super.onCodecInitialized(name, configuration, initializedTimestampMs, initializationDurationMs)
+        val index = candidateNames.indexOf(name)
+        if (index > 0) candidateFormat?.let { rejectedInitialization(it, candidateNames.take(index)) }
+        candidateNames = emptyList()
         initializedMode = videoDecoderMode()
+        initializedGroup = decoderGroup()
         diagnostics?.videoDecoder = configuration.codecInfo.let {
             ActiveVideoDecoder(name, it.hardwareAccelerated, it.softwareOnly)
         }
@@ -124,6 +142,10 @@ private class PlaybackRenderers(
     context: Context,
     private val diagnostics: PlaybackDiagnostics?,
     private val videoDecoderMode: () -> VideoDecoderMode,
+    private val excludedDecoders: (Format) -> Set<String>,
+    private val preferredDecoder: () -> String?,
+    private val decoderGroup: () -> String?,
+    private val rejectedInitialization: (Format, List<String>) -> Unit,
 ) : DefaultRenderersFactory(context) {
     override fun buildVideoRenderers(
         context: Context,
@@ -154,6 +176,10 @@ private class PlaybackRenderers(
                 .experimentalSetLateThresholdToDropDecoderInputUs(50_000),
             diagnostics,
             videoDecoderMode,
+            excludedDecoders,
+            preferredDecoder,
+            decoderGroup,
+            rejectedInitialization,
         )
     }
 

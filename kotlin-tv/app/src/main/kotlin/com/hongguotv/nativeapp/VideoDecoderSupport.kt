@@ -35,7 +35,7 @@ internal fun videoDecoderCandidates(
         if (it.softwareOnly) supportsSoftwareFormat(it, format) else mode != VideoDecoderMode.SOFTWARE_ONLY
     },
     { it.softwareOnly }, { it.hardwareAccelerated }, { it.isFormatSupported(format) },
-) { mode == VideoDecoderMode.COMPATIBLE_HARDWARE && supportsHevcWithoutLevel(it, format) }
+) { mode != VideoDecoderMode.SOFTWARE_ONLY && supportsHevcWithoutLevel(it, format) }
 
 internal data class VideoDecoderSupport(val playable: Boolean, val softwareOnly: Boolean)
 
