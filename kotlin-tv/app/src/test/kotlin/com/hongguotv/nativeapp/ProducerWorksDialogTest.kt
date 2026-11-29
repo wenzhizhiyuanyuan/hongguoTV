@@ -59,9 +59,10 @@ class ProducerWorksDialogTest {
                 .body(answer.toResponseBody()).build()
         }.build())
         var selected: Series? = null
+        var permitted = true
         val current = Series("123", "当前作品", "https://example.com/cover.jpg")
         val controller = ProducerWorksDialog(activity.get(), repo, Producer("456", "制作方甲"), current,
-            anchor, { _, _ -> }, { selected = it })
+            anchor, { _, _ -> }, allowed = { permitted }, openSeries = { selected = it })
         try {
             val dialog = ShadowAlertDialog.getLatestAlertDialog()
             fun retry() = views(dialog.window!!.decorView).filterIsInstance<TextView>()
@@ -73,7 +74,13 @@ class ProducerWorksDialogTest {
             }
             assertNotNull(retry())
             assertTrue(retry()!!.isEnabled)
-            views(dialog.window!!.decorView).single { it.tag == "123" }.performClick()
+            val card = views(dialog.window!!.decorView).single { it.tag == "123" }
+            permitted = false
+            card.performClick()
+            assertNull(selected)
+            assertTrue(views(dialog.window!!.decorView).none { it.tag == "123" })
+            permitted = true
+            card.performClick()
             assertEquals(current, selected)
             assertFalse(dialog.isShowing)
         } finally { controller.close(); activity.pause().stop().destroy() }

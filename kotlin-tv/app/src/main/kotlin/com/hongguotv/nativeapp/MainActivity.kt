@@ -294,11 +294,14 @@ class MainActivity : Activity() {
         val group: Int,
         val cloudProgress: CloudProgress?,
         val cloudScope: Int,
+        val producerPosition: ProducerWorksDialog.Position? = null,
     )
 
     private val detailTrail = java.util.ArrayDeque<DetailVisit>()
+    private var returnToSource: (() -> Unit)? = null
     private var relatedSection: RelatedWorksView? = null
     private var producerDialog: ProducerWorksDialog? = null
+    private var restoreProducerPosition: ProducerWorksDialog.Position? = null
     private var accountFavoriteButton: TextView? = null
     private var reservationOnline = true
     private val reservationFilters = mutableListOf<View>()
@@ -2663,7 +2666,32 @@ class MainActivity : Activity() {
         val trialSource = trial?.video?.preparedSource()
         val trialCapturedAt = android.os.SystemClock.elapsedRealtime()
         val trialMaxQuality = trialSource?.let { playbackMaxQuality(trialEpisodeId) }
-        if (!fromRelated) detailTrail.clear()
+        if (!fromRelated) { detailTrail.clear(); restoreProducerPosition = null }
+        if (screen == "catalog" || screen == "child") {
+            val sourceIsChild = screen == "child"
+            val sourceTab = tab
+            val sourceQuery = query
+            val sourceCatalog = CatalogState(page, catalog.toList(), hasMore, ranking)
+            val sourceFocus = continuousCatalog?.capture()?.id ?: catalogFocus
+            val sourceCollection = collection
+            val sourceCollectionReturn = collectionReturn
+            val sourceCollectionFocus = collectionFocus
+            val sourceType = hotContentType
+            val sourceReservationOnline = reservationOnline
+            returnToSource = {
+                if (sourceIsChild || childMode.enabled) showChildHome()
+                else {
+                    tab = sourceTab; query = sourceQuery
+                    page = sourceCatalog.page; catalog = sourceCatalog.items
+                    hasMore = sourceCatalog.hasMore; ranking = sourceCatalog.ranking
+                    catalogFocus = sourceFocus
+                    collection = sourceCollection; collectionReturn = sourceCollectionReturn
+                    collectionFocus = sourceCollectionFocus; hotContentType = sourceType
+                    reservationOnline = sourceReservationOnline
+                    showCatalog()
+                }
+            }
+        }
         relatedSection = null
         val accountScope = cloudAccount.historyScope
         detailCloudScope = accountScope
@@ -2803,10 +2831,11 @@ class MainActivity : Activity() {
             if (producer == null) retryProducer()
             else {
                 producerDialog?.close()
-                producerDialog = ProducerWorksDialog(this, repository, producer, data.series, producerButton, ::loadCover) { target ->
+                producerDialog = ProducerWorksDialog(this, repository, producer, data.series, producerButton, ::loadCover, allowed = { childMode.allows(it) },
+                    restored = restoreProducerPosition.also { restoreProducerPosition = null }) { target ->
                     if (target.id != data.series.id) {
                         if (detailTrail.size >= 10) detailTrail.removeFirst()
-                        detailTrail.addLast(DetailVisit(data, episodeIndex, group, detailCloudProgress, detailCloudScope))
+                        detailTrail.addLast(DetailVisit(data, episodeIndex, group, detailCloudProgress, detailCloudScope, producerDialog?.capture()))
                         openDetail(target, fromRelated = true)
                     }
                 }
@@ -2877,13 +2906,9 @@ class MainActivity : Activity() {
                 scroll.post { scroll.scrollTo(0, previousScroll) }
             }
         content.addView(hero)
-        val seasonHeading = row()
-        content.addView(seasonHeading)
-        seasonHeading.addView(text("选集分组 · 共 ${data.episodes.size} 集", 12f, muted))
-        lateinit var otherSeasons: TextView
-        otherSeasons = addButton(seasonHeading, if (childMode.enabled) "其他允许季" else "其他季") {
-            showOtherSeasons(data, otherSeasons, false)
-        }
+        content.addView(text("选集分组 · 共 ${data.episodes.size} 集", 12f, muted).apply {
+            setPadding(0, dp(12), 0, dp(6))
+        })
         group = group.coerceIn(0, data.episodes.lastIndex / 20)
         val selector = EpisodeSelectorView(
             this, data.episodes.size, episodeIndex, group, resumeIndex, progress?.completed == true,
@@ -2904,7 +2929,6 @@ class MainActivity : Activity() {
         var childAddButton: TextView? = null
         if (childMode.enabled) {
             detailComments.visibility = View.GONE
-            producerButton.visibility = View.GONE
             accountFavoriteButton?.visibility = View.GONE
         } else {
             childAddButton = addButton(secondary, "加入儿童片单") { childUi.add(data.series) }
@@ -2918,7 +2942,7 @@ class MainActivity : Activity() {
         }
         producerButton.nextFocusDownId = play.id
         primary.forEachIndexed { i, v ->
-            v.nextFocusUpId = if (childMode.enabled) v.id else producerButton.id
+            v.nextFocusUpId = producerButton.id
             v.nextFocusLeftId = primary.getOrNull(i - 1)?.id ?: v.id
             v.nextFocusRightId = primary.getOrNull(i + 1)?.id ?: v.id
             v.nextFocusDownId = secondaryActions[minOf(i, secondaryActions.lastIndex)].id
@@ -2927,21 +2951,39 @@ class MainActivity : Activity() {
             v.nextFocusUpId = primary[minOf(i, primary.lastIndex)].id
             v.nextFocusLeftId = secondaryActions.getOrNull(i - 1)?.id ?: v.id
             v.nextFocusRightId = secondaryActions.getOrNull(i + 1)?.id ?: v.id
-            v.nextFocusDownId = otherSeasons.id
+            v.nextFocusDownId = groupButtons[group].id
         }
         groupButtons.forEachIndexed { index, item ->
             item.nextFocusLeftId = groupButtons.getOrNull(index - 1)?.id ?: item.id
             item.nextFocusRightId = groupButtons.getOrNull(index + 1)?.id ?: jump.id
-            item.nextFocusUpId = otherSeasons.id
+            item.nextFocusUpId = secondaryActions.first().id
             item.nextFocusDownId = episodes.firstOrNull()?.id ?: item.id
         }
-        otherSeasons.nextFocusUpId = secondaryActions.first().id
-        otherSeasons.nextFocusDownId = groupButtons[group].id
         jump.nextFocusLeftId = groupButtons.last().id
         jump.nextFocusUpId = secondaryActions.last().id
         jump.nextFocusDownId = episodes.firstOrNull()?.id ?: jump.id
         episodes.take(10).forEach { it.nextFocusUpId = groupButtons[group].id }
         if (childMode.enabled) {
+            val ticket = generation
+            fun loadChildProducer() {
+                producerButton.text = "制作方 · 正在读取…"
+                producerButton.isEnabled = false
+                work({ repository.producer(data.series.id) }, { producer ->
+                    if (generation == ticket && detail === data && childMode.allows(data.series.id)) {
+                        production = producer
+                        if (producer != null && restoreProducerPosition != null) producerButton.post { if (producerButton.isAttachedToWindow) producerButton.performClick() }
+                        producerButton.text = producer?.let { "制作方：${it.name} · 查看作品 ›" } ?: "制作方：暂无资料"
+                        producerButton.isEnabled = producer != null
+                    }
+                }, {
+                    if (generation == ticket && detail === data) {
+                        producerButton.text = "制作方资料读取失败 · 重试"
+                        producerButton.isEnabled = true
+                    }
+                })
+            }
+            retryProducer = ::loadChildProducer
+            loadChildProducer()
             if (focusEpisode) episodes.getOrNull((episodeIndex - group * 20).coerceAtLeast(0))?.requestFocus()
             else play.requestFocus()
             return
@@ -2959,6 +3001,7 @@ class MainActivity : Activity() {
                     related.fold({ section.show(RelatedWorks.ordered(data.series, it)) }, { section.failed() })
                     credit.fold({ producer ->
                         production = producer
+                        if (producer != null && restoreProducerPosition != null) producerButton.post { if (producerButton.isAttachedToWindow) producerButton.performClick() }
                         producerButton.text = producer?.let { "制作方：${it.name} · 查看作品 ›" } ?: "制作方：暂无资料"
                         producerButton.isEnabled = producer != null
                     }, {
@@ -4868,6 +4911,7 @@ class MainActivity : Activity() {
         }.also { transportPlay = it }
         lateinit var episodes: TextView
         episodes = item(primary, "选集", "episodes") { showEpisodePanel(episodes) }
+        item(primary, "剧集详情", "detail") { returnToDetail(forceDetail = true) }
         lateinit var speed: TextView
         speed = item(primary, "倍速 ${PlaybackSpeed.label(library.playbackSpeed)}", "speed") { showSpeedPicker(speed) }
         lateinit var danmaku: TextView
@@ -5001,79 +5045,6 @@ class MainActivity : Activity() {
         playEpisode(index, if (saved?.episodeId == data.episodes[index] && !saved.completed) saved.position else 0)
     }
 
-    private fun showOtherSeasons(current: Detail, anchor: View, inPlayer: Boolean) {
-        val ticket = generation
-        fun valid() = generation == ticket && detail === current && foreground &&
-            screen == (if (inPlayer) "player" else "detail") && childMode.allows(current.series.id)
-        fun denied() { Toast.makeText(this, "该季未加入允许列表", Toast.LENGTH_SHORT).show() }
-        if (!valid()) return
-        // Browsing seasons does not itself select or restart an episode.
-        if (inPlayer && requestedAutoplay && !sleepStopped && !pausedForLifecycle) player?.play()
-        Toast.makeText(this, "正在查找其他季…", Toast.LENGTH_SHORT).show()
-        work({ verifiedSeasons(repository, current.series) }, { discovered ->
-            if (!valid()) return@work
-            fun showList(focus: String) {
-                if (!valid()) return
-                val rows = discovered.filter { childMode.allows(it.series.id) }
-                if (rows.none { it.series.id != current.series.id }) {
-                    Toast.makeText(this, if (childMode.enabled) "暂无其他已允许的季" else "暂未找到其他季", Toast.LENGTH_SHORT).show()
-                    return
-                }
-                tvTools.choose(if (childMode.enabled) "其他允许季" else "其他季",
-                    rows.map { row -> row.series.title + " · " + when {
-                        row.series.id == current.series.id -> if (inPlayer) "正在播放" else "正在查看"
-                        row.upcoming -> "待上线"
-                        else -> row.series.badge
-                    } }, anchor, { index ->
-                        val chosen = rows[index]
-                        if (!valid()) return@choose
-                        if (!childMode.allows(chosen.series.id)) { denied(); return@choose }
-                        if (chosen.upcoming) {
-                            Toast.makeText(this, "该季尚未上线", Toast.LENGTH_SHORT).show()
-                            showList(chosen.series.id)
-                        } else if (!inPlayer) {
-                            if (chosen.series.id != current.series.id) {
-                                detailTrail.addLast(DetailVisit(current, episodeIndex, group, detailCloudProgress, detailCloudScope))
-                                openDetail(chosen.series, fromRelated = true)
-                            }
-                        } else {
-                            Toast.makeText(this, "正在读取集数…", Toast.LENGTH_SHORT).show()
-                            work({ if (chosen.series.id == current.series.id) current else repository.detail(chosen.series.id) }, { selected ->
-                                if (!valid()) return@work
-                                if (!childMode.allows(selected.series.id)) { denied(); return@work }
-                                if (selected.episodes.isEmpty()) {
-                                    Toast.makeText(this, "该季暂无可播放集数", Toast.LENGTH_SHORT).show()
-                                    showList(chosen.series.id)
-                                    return@work
-                                }
-                                val saved = library.progress(selected.series.id)
-                                val watched = selected.episodes.indexOf(saved?.episodeId).takeIf { it >= 0 }
-                                val initial = if (selected.series.id == current.series.id) episodeIndex else watched ?: 0
-                                tvTools.choose(selected.series.title + " · 选择集数",
-                                    selected.episodes.indices.map { n -> "第 ${n + 1} 集" +
-                                        if (selected.series.id == current.series.id && n == episodeIndex) " · 正在播放"
-                                        else if (n == watched) " · 上次观看" else "" }, anchor, { n ->
-                                        if (!valid()) return@choose
-                                        if (!childMode.allows(selected.series.id)) { denied(); return@choose }
-                                        cancelEpisodeSwitch()
-                                        episodePanel?.dismiss()
-                                        detailCloudProgress = null
-                                        detail = selected
-                                        playSelectedEpisode(n)
-                                    }, selected = initial, onBack = { showList(chosen.series.id) })
-                            }, { if (valid()) {
-                                tvTools.choose("集数读取失败", listOf("返回季列表"), anchor, { showList(chosen.series.id) },
-                                    onBack = { showList(chosen.series.id) })
-                            } })
-                        }
-                    }, selected = rows.indexOfFirst { it.series.id == focus },
-                    covers = rows.map { it.series.cover }, loadCover = ::loadCover)
-            }
-            showList(current.series.id)
-        }, { if (valid()) tvTools.choose("其他季暂时无法加载", listOf("重试"), anchor,
-            { showOtherSeasons(current, anchor, inPlayer) }) })
-    }
-
     private fun showEpisodePanel(anchor: View) {
         val data = detail ?: return
         if (episodePanel != null) { episodePanel?.dismiss(); return }
@@ -5113,8 +5084,6 @@ class MainActivity : Activity() {
                         data.episodes.indexOf(it.episodeId).takeIf { n -> n >= 0 }
                     },
                 lastCompleted = library.progress(data.series.id)?.completed == true,
-                otherSeasonsLabel = if (childMode.enabled) "其他允许季" else "其他季",
-                otherSeasons = { view -> showOtherSeasons(data, view, true) },
             )
         episodePanel = next
         next.show(controls, anchor)
@@ -5281,12 +5250,23 @@ class MainActivity : Activity() {
         library.flush()
         invalidatePage()
         releasePlayer()
-        if (directPlayback && !forceDetail && !phonePlayback) showCatalog()
-        else {
-            directPlayback = false
-            phonePlayback = false
+        directPlayback = false
+        phonePlayback = false
+        val current = detail
+        if (current == null || !childMode.allows(current.series.id)) {
+            if (childMode.enabled) showChildHome() else returnToOrigin()
+        } else {
+            group = episodeIndex / 20
             showDetail(true)
         }
+    }
+
+    private fun returnToOrigin() {
+        val restore = returnToSource
+        returnToSource = null
+        if (childMode.enabled) showChildHome()
+        else if (restore != null) restore()
+        else showCatalog()
     }
 
     private fun goBack() {
@@ -5341,11 +5321,12 @@ class MainActivity : Activity() {
                 else returnToDetail()
             "detail" -> {
                 val previous = detailTrail.pollLast()
-                if (previous == null) showCatalog()
+                if (previous == null) returnToOrigin()
                 else {
                     detail = previous.detail
                     detailCloudProgress = previous.cloudProgress
                     detailCloudScope = previous.cloudScope
+                    restoreProducerPosition = previous.producerPosition
                     episodeIndex = previous.episode
                     group = previous.group
                     showDetail(false)

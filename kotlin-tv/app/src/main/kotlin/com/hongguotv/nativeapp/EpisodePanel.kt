@@ -15,8 +15,6 @@ class EpisodePanel(
     private val closed: () -> Unit,
     private val lastWatched: Int? = null,
     private val lastCompleted: Boolean = false,
-    private val otherSeasonsLabel: String = "其他季",
-    private val otherSeasons: ((View) -> Unit)? = null,
 ) {
     private var group = current / 20
     private var host: LinearLayout? = null
@@ -60,18 +58,8 @@ class EpisodePanel(
             transparent = true,
             showJump = false,
         )
-        val seasons = otherSeasons?.let { action ->
-            android.widget.Button(activity).apply {
-                id = View.generateViewId()
-                text = otherSeasonsLabel
-                setOnClickListener { action(this) }
-                content.addView(this)
-                nextFocusUpId = anchor.id
-                nextFocusDownId = selector.groupButtons[group].id
-            }
-        }
         content.addView(selector)
-        selector.groupButtons.forEach { it.nextFocusUpId = seasons?.id ?: anchor.id }
+        selector.groupButtons.forEach { it.nextFocusUpId = anchor.id }
         selector.jump.nextFocusUpId = anchor.id
         downPaths.forEach { (view, _) -> view.nextFocusDownId = selector.groupButtons[group].id }
         if (focusGroup) selector.groupButtons[group].requestFocus()
