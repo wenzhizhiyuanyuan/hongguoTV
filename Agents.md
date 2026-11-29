@@ -3,4 +3,4 @@
 2. 我只定制，已只改android tv端，其它端不应该读和修改
 3. 此项目fork自其它项目，把main分支同步到开发分支时，应该尽量避免冲突
 4. 需兼容 android 6（遥控操作）和android tv 6
-
+5.精简test，去掉不必要的test, ci, review等
