@@ -5010,7 +5010,7 @@ class MainActivity : Activity() {
         // Browsing seasons does not itself select or restart an episode.
         if (inPlayer && requestedAutoplay && !sleepStopped && !pausedForLifecycle) player?.play()
         Toast.makeText(this, "正在查找其他季…", Toast.LENGTH_SHORT).show()
-        work({ RelatedWorks.seasons(current.series, repository.related(current.series.id)) }, { discovered ->
+        work({ verifiedSeasons(repository, current.series) }, { discovered ->
             if (!valid()) return@work
             fun showList(focus: String) {
                 if (!valid()) return
@@ -5190,7 +5190,7 @@ class MainActivity : Activity() {
         if (!library.seasonAutoplay || !library.autoNext || seasonSuppressed || seasonPending || !foreground) return
         seasonPending = true
         val token = ++seasonGeneration
-        work({ RelatedWorks.nextSeason(current.series, repository.related(current.series.id)) }, { next ->
+        work({ RelatedWorks.nextSeason(current.series, verifiedSeasons(repository, current.series)) }, { next ->
             if (token != seasonGeneration || !foreground || detail?.series?.id != current.series.id) return@work
             nextSeasonWork = next
             if (next != null) {

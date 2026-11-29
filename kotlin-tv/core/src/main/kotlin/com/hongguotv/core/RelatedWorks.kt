@@ -52,13 +52,19 @@ object RelatedWorks {
             .thenBy { it.seasonIndex.takeIf { n -> n > 0 } ?: marker(it.series.title)?.second ?: 1 }
     )
 
+    private fun consistentSeason(row: RelatedWork): Boolean {
+        val numbers = listOfNotNull(row.seasonIndex.takeIf { it > 0 },
+            marker(row.series.title)?.second, marker(row.season)?.second)
+        return numbers.distinct().size <= 1
+    }
+
     /** Related metadata plus identical normalized title stem; unrelated recommendations stay out. */
     fun seasons(current: Series, rows: List<RelatedWork>): List<RelatedWork> {
         val name = stem(current.title)
         if (name.isBlank()) return emptyList()
         val own = RelatedWork(current, "当前季", false, marker(current.title)?.second ?: 1)
         return ordered(current, listOf(own) + rows.filter {
-            it.series.id != current.id && stem(it.series.title) == name &&
+            it.series.id != current.id && consistentSeason(it) && stem(it.series.title) == name &&
                 (it.seasonIndex > 0 || marker(it.series.title) != null || marker(current.title) != null)
         }.distinctBy { it.series.id })
     }
@@ -74,7 +80,7 @@ object RelatedWorks {
             val candidateTitle = row.series.title.trim()
             val fromTitle = marker(candidateTitle)?.second
             val index = row.seasonIndex.takeIf { it > 0 } ?: fromTitle
-            !row.upcoming && row.series.id != current.id && index == number + 1 &&
+            !row.upcoming && consistentSeason(row) && row.series.id != current.id && index == number + 1 &&
                 (fromTitle == null || fromTitle == index) &&
                 stem(candidateTitle) == currentStem
         }.singleOrNull()
