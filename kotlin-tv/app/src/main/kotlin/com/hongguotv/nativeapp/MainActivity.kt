@@ -2139,11 +2139,6 @@ class MainActivity : Activity() {
                 { catalogFocus = it },
             )
         home.setSideEntry(nav[0])
-        shelves.firstOrNull { it.key == "resume" }?.entries?.firstOrNull()?.let { entry ->
-            home.setLeadingSection(HomeSpotlight(this, entry.series, entry.label, true, ::loadCover) { resume ->
-                openDetail(entry.series, resume)
-            })
-        }
         homeScreen = home
         body.addView(home, lp(-1, 0).apply { weight = 1f })
         val hot = catalog.filterNot { it.id in library.hidden() }
