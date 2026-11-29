@@ -52,6 +52,17 @@ object RelatedWorks {
             .thenBy { it.seasonIndex.takeIf { n -> n > 0 } ?: marker(it.series.title)?.second ?: 1 }
     )
 
+    /** Related metadata plus identical normalized title stem; unrelated recommendations stay out. */
+    fun seasons(current: Series, rows: List<RelatedWork>): List<RelatedWork> {
+        val name = stem(current.title)
+        if (name.isBlank()) return emptyList()
+        val own = RelatedWork(current, "当前季", false, marker(current.title)?.second ?: 1)
+        return ordered(current, listOf(own) + rows.filter {
+            it.series.id != current.id && stem(it.series.title) == name &&
+                (it.seasonIndex > 0 || marker(it.series.title) != null || marker(current.title) != null)
+        }.distinctBy { it.series.id })
+    }
+
     /** Conservative: identical title stem, consecutive season, unique playable candidate. */
     fun nextSeason(current: Series, rows: List<RelatedWork>): RelatedWork? {
         val title = current.title.trim()

@@ -205,4 +205,16 @@ class RelatedWorksTest {
             client.reserve(AccountCredentials("test-only"), RelatedWorks.parse(data, "111")[1])
         }
     }
+
+    @Test fun seasonsIncludeCurrentInOrderAndExcludeOtherShows() {
+        val current = Series("2", "测试剧第二季")
+        val first = RelatedWork(Series("1", "测试剧"), "第一季", false, 1)
+        val third = RelatedWork(Series("3", "测试剧第三季"), "第三季", true, 3)
+        val unrelated = RelatedWork(Series("4", "另一部剧第三季"), "第三季", false, 3)
+        val result = RelatedWorks.seasons(current, listOf(third, unrelated, first, third))
+        assertEquals(listOf("1", "2", "3"), result.map { it.series.id })
+        assertTrue(result.last().upcoming)
+        // Filtering for child mode retains original season numbering/order.
+        assertEquals(listOf("2", "3"), result.filter { it.series.id in setOf("2", "3") }.map { it.series.id })
+    }
 }
